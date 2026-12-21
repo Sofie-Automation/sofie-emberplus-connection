@@ -83,9 +83,11 @@ export function encodeParameter(parameter: Parameter, writer: Ber.Writer): void 
 	}
 
 	// A parameter that carries only a value is a value change, such as a consumer's set request. The value's own BER
-	// type gives its type, so the type field is left out, as Lawo's libember does.
+	// type gives its type, so the type field is left out, as Lawo's libember does. A trigger's value has no type of its
+	// own (it is sent as NULL, which reads back as a Null parameter), so a trigger keeps the field.
 	const valueOnly =
 		parameter.value !== undefined &&
+		parameter.parameterType !== ParameterType.Trigger &&
 		Object.entries<unknown>({ ...parameter }).every(
 			([key, v]) => v === undefined || ['type', 'parameterType', 'value'].includes(key)
 		)

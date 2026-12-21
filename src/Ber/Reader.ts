@@ -1,5 +1,4 @@
 import { Reader } from '../ASN1/ber/reader'
-import Long from 'long'
 import { ASN1Error, UnimplementedEmberTypeError } from '../Errors'
 import { BERDataTypes } from './BERDataTypes'
 import { UNIVERSAL } from './functions'
@@ -58,7 +57,11 @@ class ExtendedReader extends Reader {
 		}
 
 		const buf = this.readStringAsBuffer(b)
-		if (!buf || buf.length === 0) {
+		if (buf === null) {
+			// The value runs past the end of the data. Not the same as an empty value, which is zero.
+			throw new ASN1Error('Invalid ASN.1; REAL value is incomplete')
+		}
+		if (buf.length === 0) {
 			return 0
 		}
 
@@ -73,60 +76,65 @@ class ExtendedReader extends Reader {
 					return -Infinity
 				case 0x42:
 					return NaN
+				case 0x43:
+					return -0
 			}
 		}
 
+		// X.690 8.5.7: the value is sign * N * 2^F * base^E, with N an unsigned integer
 		const sign = preamble & 0x40 ? -1 : 1
-		const exponentLength = 1 + (preamble & 3)
-		const significandShift = (preamble >> 2) & 3
-
-		let exponent = 0
-
-		if (buf.readUInt8(o) & 0x80) {
-			exponent = -1
+		const baseBits = [1, 3, 4][(preamble >> 4) & 3] // base 2, 8 or 16
+		if (baseBits === undefined) {
+			throw new ASN1Error('Invalid ASN.1; reserved REAL base')
 		}
+		const scale = (preamble >> 2) & 3
 
+		let exponentLength = 1 + (preamble & 3)
+		if ((preamble & 3) === 3) {
+			// the exponent's length is in the next byte
+			if (buf.length - o < 1) {
+				throw new ASN1Error('Invalid ASN.1; not enough length to contain exponent')
+			}
+			exponentLength = buf.readUInt8(o++)
+		}
+		if (exponentLength < 1 || exponentLength > 4) {
+			throw new ASN1Error('Invalid ASN.1; unsupported REAL exponent length ' + exponentLength)
+		}
 		if (buf.length - o < exponentLength) {
 			throw new ASN1Error('Invalid ASN.1; not enough length to contain exponent')
 		}
 
+		let exponent = buf.readUInt8(o) & 0x80 ? -1 : 0
 		for (let i = 0; i < exponentLength; i++) {
 			exponent = (exponent << 8) | buf.readUInt8(o++)
 		}
 
-		let significand = new Long(0, 0, true)
+		let significand = 0
 		while (o < buf.length) {
-			significand = significand.shl(8).or(buf.readUInt8(o++))
+			significand = significand * 256 + buf.readUInt8(o++)
 		}
 
-		significand = significand.shl(significandShift)
-
-		// A zero significand represents the value zero and cannot be normalised;
-		// the loops below would spin forever on it. Non-canonical / crafted REALs
-		// can reach this point, so guard explicitly.
-		if (significand.isZero()) {
+		// A zero significand represents the value zero, whatever the exponent. Non-canonical / crafted REALs
+		// can carry one.
+		if (significand === 0) {
 			return sign < 0 ? -0 : 0
 		}
 
-		while (significand.and(Long.fromBits(0x00000000, 0x7ffff000, true)).eq(0)) {
-			significand = significand.shl(8)
-		}
-
-		while (significand.and(Long.fromBits(0x00000000, 0x7ff00000, true)).eq(0)) {
-			significand = significand.shl(1)
-		}
-
-		significand = significand.and(Long.fromBits(0xffffffff, 0x000fffff, true))
-
-		let bits = Long.fromNumber(exponent).add(1023).shl(52).or(significand)
-		if (sign < 0) {
-			bits = bits.or(Long.fromBits(0x00000000, 0x80000000, true))
-		}
-
-		const fbuf = Buffer.alloc(8)
-		fbuf.writeUInt32LE(bits.getLowBitsUnsigned(), 0)
-		fbuf.writeUInt32LE(bits.getHighBitsUnsigned(), 4)
-
-		return fbuf.readDoubleLE(0)
+		return sign * scaleByPowerOfTwo(significand, exponent * baseBits + scale)
 	}
+}
+
+/** Returns value * 2^power, without the power of two itself overflowing or underflowing on the way. */
+function scaleByPowerOfTwo(value: number, power: number): number {
+	while (power > 1023) {
+		value *= 2 ** 1023
+		power -= 1023
+		if (!isFinite(value)) return value
+	}
+	while (power < -1022) {
+		value *= 2 ** -1022
+		power += 1022
+		if (value === 0) return value
+	}
+	return value * 2 ** power
 }

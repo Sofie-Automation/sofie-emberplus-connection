@@ -45,32 +45,38 @@ class ExtendedWriter extends Writer {
 
 		const bits = Long.fromBits(fbuf.readUInt32LE(0), fbuf.readUInt32LE(4), true)
 
-		let significand = bits
-			.and(Long.fromBits(0xffffffff, 0x000fffff, true))
-			.or(Long.fromBits(0x00000000, 0x00100000, true))
+		const biasedExponent = bits.and(Long.fromBits(0x00000000, 0x7ff00000, true)).shru(52).toNumber()
 
-		let exponent: Long.Long | number = bits
-			.and(Long.fromBits(0x00000000, 0x7ff00000, true))
-			.shru(52)
-			.sub(1023)
-			.toSigned()
+		let significand = bits.and(Long.fromBits(0xffffffff, 0x000fffff, true))
+		// X.690 encodes the value as significand * 2^exponent, with the significand an integer. The double's
+		// significand holds 52 fraction bits, so its exponent is 52 less than the double's.
+		let exponent: number
+		if (biasedExponent === 0) {
+			// subnormal: no implicit leading 1
+			exponent = -1022 - 52
+		} else {
+			significand = significand.or(Long.fromBits(0x00000000, 0x00100000, true))
+			exponent = biasedExponent - 1023 - 52
+		}
 
+		// Strip the trailing zero bits, raising the exponent to keep the value
 		while (significand.and(0xff).toNumber() === 0) {
 			significand = significand.shru(8)
+			exponent += 8
 		}
 
 		while (significand.and(0x01).toNumber() === 0) {
 			significand = significand.shru(1)
+			exponent += 1
 		}
-
-		exponent = exponent.toNumber()
 
 		const shortExp = shorten(exponent)
 		const shortSig = shortenLong(significand)
 
 		this.writeLength(1 + shortExp.size + shortSig.size)
 
-		const preamble = value < 0 ? 0x80 | 0x40 : 0x80 // in what case will 0x80|0x40 be anything but 0xC0?
+		// binary encoding, base 2, scale factor 0; the low bits give the exponent's length (1 to 3 bytes)
+		const preamble = (value < 0 ? 0x80 | 0x40 : 0x80) | (shortExp.size - 1)
 		this.writeByte(preamble)
 
 		for (let i = 0; i < shortExp.size; i++) {
@@ -199,11 +205,12 @@ function shorten(value: number): { size: number; value: number } {
 }
 
 function shortenLong(value: Long): { size: number; value: Long } {
-	const mask = Long.fromBits(0x00000000, 0xff800000, true)
+	// The REAL significand is unsigned, so only leading zero bytes can go
+	const mask = Long.fromBits(0x00000000, 0xff000000, true)
 	value = value.toUnsigned()
 
 	let size = 8
-	while (value.and(mask).eq(0) || (value.and(mask).eq(mask) && size > 1)) {
+	while (value.and(mask).eq(0) && size > 1) {
 		size--
 		value = value.shl(8)
 	}

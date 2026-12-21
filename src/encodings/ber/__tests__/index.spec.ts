@@ -11,6 +11,7 @@ import * as Ber from '../../../Ber'
 import { ElementType } from '../../../model/EmberElement'
 import { ConnectionImpl, ConnectionOperation } from '../../../model/Connection'
 import { RootBERID } from '../constants'
+import { decodeConnection } from '../decoder/Connection'
 
 describe('encoders/Ber/index', () => {
 	function roundTrip(res: Root, type: RootType): void {
@@ -103,5 +104,21 @@ describe('encoders/Ber/index', () => {
 		expect(matrix.path).toBe('0.5.2')
 		expect(matrix.contents.type).toBe(ElementType.Matrix)
 		expect(matrix.contents.connections?.[10]).toMatchObject({ target: 10, sources: [172] })
+	})
+	describe('incomplete data is rejected', () => {
+		test('a collection without end-of-contents', () => {
+			expect(() => berDecode(Buffer.from([0x60, 0x02, 0x6b, 0x80]))).toThrow(/end-of-contents/)
+		})
+		test('an incomplete REAL in a stream entry', () => {
+			expect(() => berDecode(Buffer.from('600b6609a0076505a103090380', 'hex'))).toThrow(/REAL value is incomplete/)
+		}, 2000)
+		test('incomplete connection sources', () => {
+			const reader = new Ber.Reader(Buffer.from('7005a1030d0380', 'hex'))
+			expect(() => decodeConnection(reader)).toThrow(/sources are incomplete/)
+		}, 2000)
+		test('empty connection sources are no sources', () => {
+			const reader = new Ber.Reader(Buffer.from('7009a003020101a1020d00', 'hex'))
+			expect(guarded(decodeConnection(reader))).toMatchObject({ target: 1, sources: [] })
+		})
 	})
 })

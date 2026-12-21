@@ -86,6 +86,13 @@ describe('encodings/ber/Parameter', () => {
 			])
 			expect(fieldsOf({ ...prm, parameterType: ParameterType.Trigger })).toEqual([Ber.CONTEXT(13)])
 		})
+
+		// A trigger's value is sent as NULL, which would otherwise read back as a Null parameter
+		test('a trigger with only a value keeps its type field', () => {
+			const trigger: Parameter = { ...prm, parameterType: ParameterType.Trigger, value: null }
+			expect(fieldsOf(trigger)).toEqual([Ber.CONTEXT(2), Ber.CONTEXT(13)])
+			roundtripParameter(trigger)
+		})
 	})
 
 	test('write and read a parameter - maximum', () => {
@@ -283,6 +290,14 @@ describe('encodings/ber/Parameter', () => {
 			expect(maximumTag({ ...prm, parameterType: ParameterType.Integer, maximum: 2.5 })).toBe(Ber.BERDataTypes.REAL)
 			expect(maximumTag({ ...prm, parameterType: ParameterType.Real, maximum: 2048 })).toBe(Ber.BERDataTypes.REAL)
 			expect(maximumTag({ ...prm, parameterType: ParameterType.Boolean, maximum: null })).toBe(Ber.BERDataTypes.NULL)
+		})
+
+		test('encodes a fractional limit as an X.690 REAL', () => {
+			const writer = new Ber.Writer()
+			encodeParameter({ ...prm, parameterType: ParameterType.Boolean, maximum: 2.5 }, writer)
+
+			// [4] { REAL 5 * 2^-1 }, not 5 * 2^1
+			expect(writer.buffer.includes(Buffer.from([Ber.CONTEXT(4), 0x05, 0x09, 0x03, 0x80, 0xff, 0x05]))).toBe(true)
 		})
 
 		test('leaves out a limit that is not a number', () => {

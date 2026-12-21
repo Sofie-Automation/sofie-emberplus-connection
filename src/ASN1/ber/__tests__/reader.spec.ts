@@ -177,8 +177,8 @@ test('truncated indefinite length block does not hang', () => {
 	const reader = new Reader(Buffer.from([0x60, 0x80, 0x01, 0x01, 0xff, 0x00]))
 
 	expect(reader.readBlock(2)).toBeNull()
-	expect(reader.readSequence(0x60)).toEqual(0x60)
-	expect(reader.length).toEqual(0)
+	expect(() => reader.readSequence(0x60)).toThrow(/end-of-contents/)
+	expect(reader.offset).toEqual(0)
 })
 
 test('truncated indefinite length block does not hang at any length', () => {
