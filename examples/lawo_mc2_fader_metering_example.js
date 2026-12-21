@@ -7,6 +7,7 @@ process.env.DEBUG = 'emberplus-connection:*'
 // 'emberplus-connection:S101Codec' // for the S101Codec class
 // 'emberplus-connection:StreamManager' // for the StreamManager class
 
+// eslint-disable-next-line node/no-missing-require
 const { EmberClient } = require('../dist/index')
 
 //-------------------------------------------------------------------------
