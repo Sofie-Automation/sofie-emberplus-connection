@@ -133,6 +133,8 @@ export class EmberClient extends EventEmitter<EmberClientEvents> {
 		this._client = new S101Client(this.host, this.port)
 		this._client.on('emberTree', (tree: DecodeResult<Root>) => {
 			// Regular ember tree
+			// Frames after disconnect() began belong to the ended session.
+			if (!this.connected) return
 			this._handleIncoming(tree)
 		})
 		this._client.on('emberStreamTree', (tree: DecodeResult<Root>) => {
