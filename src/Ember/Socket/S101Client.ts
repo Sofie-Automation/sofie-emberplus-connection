@@ -167,6 +167,9 @@ export default class S101Client extends S101Socket {
 
 	private _onConnect() {
 		this._clearConnectionAttemptTimer()
+		// A new connection is a new byte stream: drop any partial frame or
+		// multi-packet message left over from the previous one.
+		this.codec.reset()
 		this.startKeepAlive()
 		// this._sentKeepalive = Date.now()
 		// this._receivedKeepalive = this._sentKeepalive + 1 // for some reason keepalive doesn't return directly after conn.

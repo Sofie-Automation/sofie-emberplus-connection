@@ -7,6 +7,7 @@ import { RootType } from '../../types/types'
 
 const FLAG_FIRST_MULTI_PACKET = 0x80
 const FLAG_MULTI_PACKET = 0x00
+const FLAG_LAST_MULTI_PACKET = 0x40
 
 // Build a raw ember frame in the shape handleEmberFrame() expects:
 // version, flags, dtd, appBytes, 2 app bytes, payload, then 2 CRC bytes
@@ -73,6 +74,35 @@ describe('S101Codec DoS hardening', () => {
 		codec.dataIn(codec.keepAliveRequest())
 
 		expect(events).toEqual(['req'])
+	})
+})
+
+describe('S101Codec reset', () => {
+	test('discards a partial frame and a half-received multi-packet message', () => {
+		const codec = new S101Codec()
+		const packets: Buffer[] = []
+		codec.on('emberPacket', (p) => packets.push(p))
+
+		// The previous connection ended mid-message: a multi-packet message has begun
+		// and a frame is cut off before its EOF.
+		codec.handleEmberFrame(makeEmberFrame(FLAG_FIRST_MULTI_PACKET, Buffer.from([0x60, 0x03])))
+		codec.dataIn(Buffer.from([0xfe, 0x00, 0x0e, 0xfd]))
+
+		codec.reset()
+
+		expect((codec as any).frameBuffer).toBeUndefined()
+		expect((codec as any).escaped).toBe(false)
+		expect((codec as any).multiPacketBuffer).toBeUndefined()
+		expect((codec as any).isMultiPacket).toBe(false)
+
+		// A last-packet frame on the new connection is not glued onto the old message.
+		codec.handleEmberFrame(makeEmberFrame(FLAG_LAST_MULTI_PACKET, Buffer.from([0x00])))
+		expect(packets).toHaveLength(0)
+
+		// The new stream decodes normally.
+		const events = collectEvents(codec)
+		codec.dataIn(codec.keepAliveRequest())
+		expect(events).toEqual(['keepaliveReq'])
 	})
 })
 

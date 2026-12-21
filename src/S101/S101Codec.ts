@@ -308,6 +308,14 @@ export default class S101Codec extends EventEmitter<S101CodecEvents> {
 		}
 	}
 
+	/** Discards all decoding state, e.g. when the underlying connection is replaced. */
+	reset(): void {
+		this.inbuf.clear()
+		this.frameBuffer = undefined
+		this.escaped = false
+		this.resetMultiPacketBuffer()
+	}
+
 	resetMultiPacketBuffer(): void {
 		this.multiPacketBuffer = undefined
 		this.isMultiPacket = false
