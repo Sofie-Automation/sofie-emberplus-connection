@@ -148,6 +148,11 @@ export class EmberClient extends EventEmitter<EmberClientEvents> {
 				req.reject(new Error('Socket was disconnected'))
 				this._requests.delete(req.reqId)
 			})
+			// The provider forgets subscriptions when the connection ends, so the
+			// callbacks would never fire again; callers subscribe anew after
+			// reconnecting, which would otherwise stack duplicates on every reconnect.
+			this._subscriptions = []
+			this._streamManager.clear()
 			this.emit('disconnected')
 		})
 	}

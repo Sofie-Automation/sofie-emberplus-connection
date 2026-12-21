@@ -88,6 +88,11 @@ export class StreamManager extends EventEmitter<StreamManagerEvents> {
 		}
 	}
 
+	public clear(): void {
+		this.registeredStreams.clear()
+		this.streamsByIdentifier.clear()
+	}
+
 	public getStreamInfoByPath(path: string): StreamInfo | undefined {
 		return this.registeredStreams.get(path)
 	}

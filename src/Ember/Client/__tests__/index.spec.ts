@@ -851,6 +851,28 @@ describe('client', () => {
 			})
 		})
 
+		it('drops subscriptions and stream registrations when the connection is lost', async () => {
+			await runWithConnection(async (client, socket) => {
+				const streamParam = createStreamParameter({ identifier: 'test-stream', streamId: 1 })
+				const node = new NumberedTreeNodeImpl(1, streamParam)
+				const cb = jest.fn()
+
+				const req = await client.subscribe(node, cb)
+				req.response?.catch(() => null)
+				//@ts-expect-error - private member
+				expect(client._subscriptions).toHaveLength(1)
+				//@ts-expect-error - private member
+				expect(client._streamManager.getAllRegisteredPaths()).toEqual(['1'])
+
+				socket.mockClose()
+
+				//@ts-expect-error - private member
+				expect(client._subscriptions).toHaveLength(0)
+				//@ts-expect-error - private member
+				expect(client._streamManager.getAllRegisteredPaths()).toEqual([])
+			})
+		})
+
 		it('handles qualified updates that introduce new child nodes', async () => {
 			await runWithConnection(async (client, socket) => {
 				socket.mockData({
