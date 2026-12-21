@@ -46,7 +46,14 @@ export function encodeParameter(parameter: Parameter, writer: Ber.Writer): void 
 		writer.startSequence(tag)
 		if (value === null) {
 			writer.writeNull()
-		} else if (parameter.parameterType === ParameterType.Real || !Number.isInteger(value)) {
+		} else if (
+			parameter.parameterType === ParameterType.Real ||
+			!Number.isInteger(value) ||
+			// writeInt only encodes signed 32-bit integers and silently truncates anything larger, so a
+			// limit outside that range is sent as a REAL to keep its magnitude.
+			value < -0x80000000 ||
+			value > 0x7fffffff
+		) {
 			writer.writeReal(value, Ber.BERDataTypes.REAL)
 		} else {
 			writer.writeInt(value, Ber.BERDataTypes.INTEGER)

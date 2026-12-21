@@ -290,6 +290,26 @@ describe('encodings/ber/Parameter', () => {
 			expect(maximumTag({ ...prm, parameterType: ParameterType.Integer, maximum: 2.5 })).toBe(Ber.BERDataTypes.REAL)
 			expect(maximumTag({ ...prm, parameterType: ParameterType.Real, maximum: 2048 })).toBe(Ber.BERDataTypes.REAL)
 			expect(maximumTag({ ...prm, parameterType: ParameterType.Boolean, maximum: null })).toBe(Ber.BERDataTypes.NULL)
+			expect(maximumTag({ ...prm, parameterType: ParameterType.String, maximum: 0x7fffffff })).toBe(
+				Ber.BERDataTypes.INTEGER
+			)
+			expect(maximumTag({ ...prm, parameterType: ParameterType.String, maximum: -0x80000000 })).toBe(
+				Ber.BERDataTypes.INTEGER
+			)
+			expect(maximumTag({ ...prm, parameterType: ParameterType.String, maximum: 0x80000000 })).toBe(
+				Ber.BERDataTypes.REAL
+			)
+			expect(maximumTag({ ...prm, parameterType: ParameterType.Integer, maximum: -0x80000001 })).toBe(
+				Ber.BERDataTypes.REAL
+			)
+		})
+
+		test.each(parameterTypes)('%s parameter with limits outside the signed 32-bit range', (parameterType) => {
+			roundtripParameter({ ...prm, parameterType, minimum: -4294967296, maximum: 2 ** 40 })
+		})
+
+		test.each(parameterTypes)('%s parameter with limits at the edges of the signed 32-bit range', (parameterType) => {
+			roundtripParameter({ ...prm, parameterType, minimum: -0x80000000, maximum: 0x7fffffff })
 		})
 
 		test('encodes a fractional limit as an X.690 REAL', () => {
