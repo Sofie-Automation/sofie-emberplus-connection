@@ -906,7 +906,7 @@ describe('client', () => {
 				const kept = client.tree[1]
 
 				socket.mockClose()
-				socket.emit('connected')
+				socket.mockConnect()
 				const rootCb = jest.fn()
 				await client.getDirectory(client.tree, undefined, rootCb)
 
