@@ -690,12 +690,23 @@ export class EmberClient extends EventEmitter<EmberClientEvents> {
 						}
 					}
 
-					for (const number of path) {
-						if (!tree.children) tree.children = {}
-						if (!tree.children[Number(number)]) {
-							tree.children[Number(number)] = {
+					let ancestorMissing = false
+					for (let i = 0; i < path.length; i++) {
+						const number = Number(path[i])
+						if (!tree.children?.[number]) {
+							if (i < path.length - 1) {
+								// An ancestor of this element has not been discovered yet. Never put the element in
+								// the ancestor's slot: a later directory reply would attach the ancestor's children
+								// to it, and lookups by number would return this element, with its own path, in the
+								// ancestor's place. Report it as when the root itself is missing.
+								changes.push({ path: rootElement.path, node: rootElement })
+								ancestorMissing = true
+								break
+							}
+							if (!tree.children) tree.children = {}
+							tree.children[number] = {
 								...rootElement,
-								number: Number(number),
+								number,
 								parent: tree,
 							}
 							changes.push({
@@ -705,10 +716,10 @@ export class EmberClient extends EventEmitter<EmberClientEvents> {
 							inserted = true
 							break
 						}
-						tree = tree.children[Number(number)]
+						tree = tree.children[number]
 					}
 
-					if (inserted) continue
+					if (inserted || ancestorMissing) continue
 					changes.push(...this._updateTree(rootElement, tree))
 				} else {
 					if (rootElement.children) {

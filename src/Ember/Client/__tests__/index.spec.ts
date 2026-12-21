@@ -30,6 +30,7 @@ import * as Ber from '../../../Ber'
 import { Connection } from '../../../model/Connection'
 import { StreamDescriptionImpl } from '../../../model/StreamDescription'
 import { StreamEntry, StreamEntryImpl } from '../../../model/StreamEntry'
+import { getPath } from '../../Lib/util'
 // import { EmberTreeNode, RootElement } from '../../../types/types'
 // import { ElementType, EmberElement } from '../../../model/EmberElement'
 // import { Parameter, ParameterType } from '../../../model/Parameter'
@@ -1045,6 +1046,46 @@ describe('client', () => {
 				expect(changes.filter((change) => change.path === '1')).toHaveLength(1)
 				expect(client.tree[1].children?.[2]?.parent).toBe(client.tree[1])
 				expect(client.tree[1].children?.[3]?.parent).toBe(client.tree[1])
+			})
+		})
+
+		it('does not put a qualified leaf in the slot of an ancestor that is not yet discovered', async () => {
+			await runWithConnection(async (client, socket) => {
+				// The root is loaded, but its child 1.1 has not been discovered
+				socket.mockData({
+					value: {
+						1: new NumberedTreeNodeImpl(1, new EmberNodeImpl('Root', undefined, undefined, true)),
+					},
+				})
+				await new Promise(setImmediate)
+				expect(client.tree[1]).toBeDefined()
+
+				// A reply for the leaf 1.1.1 arrives before its ancestor 1.1
+				socket.mockData(
+					createQualifiedNodeResponse(
+						'1.1.1',
+						new ParameterImpl(ParameterType.Integer, 'Leaf', undefined, 5),
+						undefined
+					)
+				)
+				await new Promise(setImmediate)
+
+				expect(client.tree[1].children?.[1]).toBeUndefined()
+
+				// The directory reply for 1.1 then installs the real ancestor
+				socket.mockData(
+					createQualifiedNodeResponse('1.1', new EmberNodeImpl('Sums', undefined, undefined, true), {
+						1: new NumberedTreeNodeImpl(1, new ParameterImpl(ParameterType.Integer, 'Leaf', undefined, 5)),
+					})
+				)
+				await new Promise(setImmediate)
+
+				const ancestor = client.tree[1].children?.[1]
+				expect(ancestor?.contents.type).toBe(ElementType.Node)
+				expect(ancestor && getPath(ancestor)).toBe('1.1')
+				const leaf = ancestor?.children?.[1]
+				expect(leaf?.contents.type).toBe(ElementType.Parameter)
+				expect(leaf && getPath(leaf)).toBe('1.1.1')
 			})
 		})
 	})
