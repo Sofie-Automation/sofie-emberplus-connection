@@ -111,7 +111,7 @@ client.on('streamUpdate', (internalNodePath, value) => {
 
 `connect()` resolves once connected. Normal connection failures resolve with an `Error`: the provider refuses the connection, or doesn't answer within 5 seconds. Either way the client retries indefinitely at roughly five-second intervals until it connects, and reconnects the same way whenever the connection drops, for as long as it is meant to be connected. `disconnect()` and `discard()` stop the retries, also while an attempt is in progress.
 
-Requests pending when the connection drops are rejected, and aren't repeated after the reconnect: ask for what you need again once connected. Wait for `connected` before making new requests too. A request made while the client is reconnecting isn't rejected, and may be sent once the connection is back.
+Requests pending when the connection drops are rejected, and aren't repeated after the reconnect: ask for what you need again once connected. Wait for `connected` before making new requests too. A request made while the client is reconnecting may stay pending, or may fail to send, so don't count on it being delivered once the connection is back.
 
 When the connection drops, or `disconnect()` closes it, the client also forgets everything that belonged to it, because the provider does too:
 
