@@ -2,6 +2,9 @@
 
 All notable changes to this project will be documented in this file. See [Convential Commits](https://www.conventionalcommits.org/en/v1.0.0/#specification) for commit guidelines.
 
+## [0.3.3-0](https://github.com/Sofie-Automation/sofie-emberplus-connection/compare/v1.0.0-0...v0.3.3-0) (Mon Dec 21 2026)
+
+
 ## [0.3.2-0](https://github.com/Sofie-Automation/sofie-emberplus-connection/compare/v0.3.1...v0.3.2-0) (Tue Nov 03 2026)
 
 
