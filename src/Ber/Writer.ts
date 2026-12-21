@@ -22,7 +22,13 @@ class ExtendedWriter extends Writer {
 
 		switch (value) {
 			case 0:
-				this.writeLength(0)
+				// `case 0` also matches -0, which X.690 8.5.9 encodes as a special value
+				if (Object.is(value, -0)) {
+					this.writeLength(1)
+					this.writeByte(0x43)
+				} else {
+					this.writeLength(0)
+				}
 				return
 			case Infinity:
 				this.writeLength(1)
