@@ -154,10 +154,7 @@ export class EmberClient extends EventEmitter<EmberClientEvents> {
 	 * from the 'disconnected' event, and on disconnect(), which closes without that event.
 	 */
 	private _endSession(): void {
-		this._requests.forEach((req) => {
-			req.reject(new Error('Socket was disconnected'))
-			this._requests.delete(req.reqId)
-		})
+		this._rejectPendingRequests()
 		// The provider forgets subscriptions when the connection ends, so the
 		// callbacks would never fire again; callers subscribe anew after
 		// reconnecting, which would otherwise stack duplicates on every reconnect.
@@ -166,6 +163,16 @@ export class EmberClient extends EventEmitter<EmberClientEvents> {
 		// The cached tree may be out of date by the time we reconnect, and nodes
 		// found in it would never be requested (nor subscribed to) again.
 		this._clearTree()
+	}
+
+	/**
+	 * Rejects every request still waiting for a reply: none can arrive once the socket is gone.
+	 */
+	private _rejectPendingRequests(): void {
+		this._requests.forEach((req) => {
+			req.reject(new Error('Socket was disconnected'))
+			this._requests.delete(req.reqId)
+		})
 	}
 
 	/**
@@ -204,7 +211,13 @@ export class EmberClient extends EventEmitter<EmberClientEvents> {
 		// clean up after an established connection: do it here. A connection that already dropped was cleaned up then.
 		const wasConnected = this.connected
 		await this._client.disconnect()
-		if (wasConnected) this._endSession()
+		if (wasConnected) {
+			this._endSession()
+		} else {
+			// Requests sent while the socket was still connecting were accepted (the socket buffers the writes), but
+			// disconnecting destroys that socket before it connects, so no reply can come for them.
+			this._rejectPendingRequests()
+		}
 	}
 
 	/**
@@ -217,10 +230,7 @@ export class EmberClient extends EventEmitter<EmberClientEvents> {
 		this._client.removeAllListeners()
 		// @ts-expect-error: after using this method, properties are no longer expected to always exist
 		delete this._client
-		this._requests.forEach((req) => {
-			req.reject(new Error('Socket was disconnected'))
-			this._requests.delete(req.reqId)
-		})
+		this._rejectPendingRequests()
 		clearInterval(this._timer)
 	}
 

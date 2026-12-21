@@ -969,6 +969,38 @@ describe('client', () => {
 			})
 		})
 
+		it('rejects requests sent while connecting on an explicit disconnect', async () => {
+			const client = new EmberClient('test')
+			try {
+				const socket = S101ClientMock.mockSockets()[S101ClientMock.mockSockets().length - 1]
+				// Stay in the connecting state: the socket accepts writes but never connects
+				socket.connect = async () => {
+					socket.status = ConnectionStatus.Connecting
+				}
+				socket.disconnect = async () => {
+					socket.status = ConnectionStatus.Disconnected
+				}
+				await client.connect()
+				expect(client.connected).toBe(false)
+
+				const req = await client.getDirectory(client.tree)
+				expect(req.sentOk).toBe(true)
+				const response = req.response?.catch((e) => e)
+				//@ts-expect-error - private member
+				expect(client._requests.size).toBe(1)
+
+				await client.disconnect()
+
+				//@ts-expect-error - private member
+				expect(client._requests.size).toBe(0)
+				expect(await response).toEqual(new Error('Socket was disconnected'))
+			} finally {
+				client.discard()
+				S101ClientMock.openSockets().forEach((s) => s.destroy())
+				await new Promise(setImmediate)
+			}
+		})
+
 		it('handles qualified updates that introduce new child nodes', async () => {
 			await runWithConnection(async (client, socket) => {
 				socket.mockData({
