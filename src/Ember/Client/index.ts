@@ -834,6 +834,8 @@ export class EmberClient extends EventEmitter<EmberClientEvents> {
 							matrix.connections[connection.target] = {
 								target: connection.target,
 								sources: connection.sources,
+								// same as an update: keep the reported disposition (never Pending here, Locked included)
+								...(connection.disposition ? { disposition: connection.disposition } : {}),
 							}
 						}
 					}
