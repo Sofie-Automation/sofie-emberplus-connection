@@ -153,8 +153,22 @@ export class EmberClient extends EventEmitter<EmberClientEvents> {
 			// reconnecting, which would otherwise stack duplicates on every reconnect.
 			this._subscriptions = []
 			this._streamManager.clear()
+			// The cached tree may be out of date by the time we reconnect, and nodes
+			// found in it would never be requested (nor subscribed to) again.
+			this._clearTree()
 			this.emit('disconnected')
 		})
+	}
+
+	/**
+	 * Empties the tree in place, so a reference to `tree` held by a caller is emptied too.
+	 */
+	private _clearTree(): void {
+		if (Array.isArray(this.tree)) {
+			this.tree.length = 0
+		} else {
+			for (const key of Object.keys(this.tree)) delete this.tree[Number(key)]
+		}
 	}
 
 	/**

@@ -873,6 +873,25 @@ describe('client', () => {
 			})
 		})
 
+		it('empties the tree in place when the connection is lost', async () => {
+			await runWithConnection(async (client, socket) => {
+				socket.mockData({
+					value: {
+						1: new NumberedTreeNodeImpl(1, new EmberNodeImpl('Root', undefined, undefined, true)),
+					},
+				})
+				await new Promise(setImmediate)
+				const tree = client.tree
+				expect(Object.keys(tree)).toEqual(['1'])
+
+				socket.mockClose()
+
+				expect(client.tree).toBe(tree)
+				expect(Object.keys(client.tree)).toHaveLength(0)
+				expect(await client.getElementByPath('Root')).toBeUndefined()
+			})
+		})
+
 		it('handles qualified updates that introduce new child nodes', async () => {
 			await runWithConnection(async (client, socket) => {
 				socket.mockData({

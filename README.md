@@ -113,6 +113,13 @@ client.on('streamUpdate', (internalNodePath, value) => {
 
 Requests in flight when the connection drops are rejected, and requests made before a reconnect aren't repeated: ask for what you need again once connected.
 
+When the connection drops, the client also forgets everything that belonged to it, because the provider does too:
+
+- `client.tree` is emptied (in place: the same object, with no nodes).
+- Callbacks passed to `subscribe()`, `getDirectory()` and `getElementByPath()` are removed, and so are stream subscriptions.
+
+Node objects you kept from before the drop stop receiving updates. You can still pass them to `setValue()` and the other commands, which find the element by its path, but fetch them again (for example with `getElementByPath()`) to see current values. Do your subscribing in the `connected` handler, which fires on the first connection and after every reconnect.
+
 ```javascript
 const client = new EmberClient(HOST, PORT)
 client.on('connected', async () => {
