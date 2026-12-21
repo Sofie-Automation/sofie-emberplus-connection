@@ -87,14 +87,7 @@ export default class S101Socket extends EventEmitter<S101SocketEvents> {
 
 			this.socket.on('close', () => {
 				this.status = ConnectionStatus.Disconnected
-				if (this.keepaliveIntervalTimer) {
-					clearInterval(this.keepaliveIntervalTimer)
-					this.keepaliveIntervalTimer = undefined
-				}
-				if (this.keepaliveResponseWindowTimer) {
-					clearTimeout(this.keepaliveResponseWindowTimer)
-					this.keepaliveResponseWindowTimer = null
-				}
+				this.stopKeepAlive()
 				this.socket?.removeAllListeners()
 				this.socket = undefined
 				this.emit('disconnected')
@@ -114,14 +107,7 @@ export default class S101Socket extends EventEmitter<S101SocketEvents> {
 			return Promise.resolve()
 		}
 		return new Promise((resolve) => {
-			if (this.keepaliveIntervalTimer != null) {
-				clearInterval(this.keepaliveIntervalTimer)
-				this.keepaliveIntervalTimer = undefined
-			}
-			if (this.keepaliveResponseWindowTimer != null) {
-				clearTimeout(this.keepaliveResponseWindowTimer)
-				this.keepaliveResponseWindowTimer = null
-			}
+			this.stopKeepAlive()
 			if (this.socket) {
 				let done = false
 				const cb = () => {
@@ -152,14 +138,7 @@ export default class S101Socket extends EventEmitter<S101SocketEvents> {
 		this.socket?.removeAllListeners()
 		this.socket?.destroy()
 		this.socket = undefined
-		if (this.keepaliveIntervalTimer) {
-			clearInterval(this.keepaliveIntervalTimer)
-			this.keepaliveIntervalTimer = undefined
-		}
-		if (this.keepaliveResponseWindowTimer) {
-			clearTimeout(this.keepaliveResponseWindowTimer)
-			this.keepaliveResponseWindowTimer = null
-		}
+		this.stopKeepAlive()
 		this.status = ConnectionStatus.Disconnected
 		this.emit('disconnected')
 	}
@@ -192,6 +171,8 @@ export default class S101Socket extends EventEmitter<S101SocketEvents> {
 		if (this.isConnected() && this.socket) {
 			try {
 				this.socket.write(this.codec.keepAliveRequest())
+				// One response window at a time: an overwritten handle could not be cleared.
+				if (this.keepaliveResponseWindowTimer) clearTimeout(this.keepaliveResponseWindowTimer)
 				this.keepaliveResponseWindowTimer = setTimeout(() => {
 					this.handleClose()
 				}, this.keepaliveMaxResponseTime)
@@ -221,6 +202,8 @@ export default class S101Socket extends EventEmitter<S101SocketEvents> {
 	// }
 
 	protected startKeepAlive(): void {
+		// Never run two keepalive loops: an earlier one would be left running unreachable.
+		this.stopKeepAlive()
 		this.keepaliveIntervalTimer = setInterval(() => {
 			try {
 				this.sendKeepaliveRequest()
@@ -228,5 +211,21 @@ export default class S101Socket extends EventEmitter<S101SocketEvents> {
 				this.emit('error', normalizeError(e))
 			}
 		}, 1000 * this.keepaliveInterval)
+	}
+
+	/**
+	 * Stops the keepalive loop and any pending response window. A response window
+	 * left running past a close would call handleClose() later and destroy the
+	 * socket of the next connection.
+	 */
+	protected stopKeepAlive(): void {
+		if (this.keepaliveIntervalTimer) {
+			clearInterval(this.keepaliveIntervalTimer)
+			this.keepaliveIntervalTimer = undefined
+		}
+		if (this.keepaliveResponseWindowTimer) {
+			clearTimeout(this.keepaliveResponseWindowTimer)
+			this.keepaliveResponseWindowTimer = null
+		}
 	}
 }

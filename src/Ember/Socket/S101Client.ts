@@ -143,7 +143,7 @@ export default class S101Client extends S101Socket {
 	}
 
 	protected handleClose(): void {
-		if (this.keepaliveIntervalTimer) clearInterval(this.keepaliveIntervalTimer)
+		this.stopKeepAlive()
 		this.socket?.destroy()
 	}
 
@@ -185,6 +185,7 @@ export default class S101Client extends S101Socket {
 	}
 
 	private _onClose(_hadError: boolean) {
+		this.stopKeepAlive()
 		if (this.status !== ConnectionStatus.Disconnected) this.emit('disconnected')
 		this.status = ConnectionStatus.Disconnected
 

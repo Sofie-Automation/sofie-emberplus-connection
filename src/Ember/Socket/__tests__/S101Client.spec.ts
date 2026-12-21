@@ -228,6 +228,36 @@ describe('S101Client disconnect', () => {
 		expect(client.status).toBe(ConnectionStatus.Disconnected)
 	})
 
+	it('runs one keepalive loop after the peer closes the connection and it reconnects', async () => {
+		const client = new S101Client('127.0.0.1', 9000)
+		client.on('error', () => null)
+		const internals = client as unknown as {
+			keepaliveIntervalTimer?: NodeJS.Timeout
+			codec: S101Codec
+		}
+		void client.connect()
+		const socket = currentSocket(client)
+		socket.succeed()
+		// A frame cut off by the close.
+		socket.emit('data', Buffer.from([0xfe, 0x00, 0x0e]))
+
+		// The provider closes the connection; the client reconnects on its own.
+		socket.emit('close', false)
+		expect(internals.keepaliveIntervalTimer).toBeUndefined()
+		await jest.advanceTimersByTimeAsync(5000)
+		currentSocket(client).succeed()
+		expect(client.status).toBe(ConnectionStatus.Connected)
+		expect((internals.codec as unknown as { frameBuffer?: Buffer }).frameBuffer).toBeUndefined()
+
+		const write = jest.spyOn(currentSocket(client), 'write')
+		await jest.advanceTimersByTimeAsync(10000)
+		const keepalives = write.mock.calls.filter(([data]) => data.equals(KEEPALIVE_REQUEST))
+		expect(keepalives).toHaveLength(1)
+
+		client.removeAllListeners()
+		await client.disconnect()
+	})
+
 	it('connects again when asked after a disconnect', async () => {
 		const client = new S101Client('127.0.0.1', 9000)
 		client.on('error', () => null)
