@@ -2,6 +2,18 @@
 
 All notable changes to this project will be documented in this file. See [Convential Commits](https://www.conventionalcommits.org/en/v1.0.0/#specification) for commit guidelines.
 
+## [0.3.4-0](https://github.com/Sofie-Automation/sofie-emberplus-connection/compare/v0.3.3-0...v0.3.4-0) (Tue Dec 22 2026)
+
+
+### Fixes
+
+* prevent inserting nodes in ancestor slots before discovery [f6028b9](https://github.com/Sofie-Automation/sofie-emberplus-connection/commit/f6028b9d71b513dd21b83285e1cf5b2e562c5e91)
+* encode parameter limits outside the signed 32-bit range as REAL [08df693](https://github.com/Sofie-Automation/sofie-emberplus-connection/commit/08df6937e349550a8a854ed649dd04e753096acc)
+* keep the reported disposition when inserting a new matrix connection [353edb6](https://github.com/Sofie-Automation/sofie-emberplus-connection/commit/353edb69bf582ced9871f2a243e91d478e1c3fcd)
+* ignore emberTree messages that arrive after the client has begun to disconnect [18c63f0](https://github.com/Sofie-Automation/sofie-emberplus-connection/commit/18c63f037ad7485466ce24ad46a6adec41709688)
+* reject pending requests when disconnecting during a connection attempt [4fd76d9](https://github.com/Sofie-Automation/sofie-emberplus-connection/commit/4fd76d9e1caf31ab48665d193c7ca8e376b466c6)
+* handle special case for -0 in writeReal method and update tests [967c343](https://github.com/Sofie-Automation/sofie-emberplus-connection/commit/967c343afed0176ffdb2f8771cf10d4d6fe87701)
+
 ## [0.3.3-0](https://github.com/Sofie-Automation/sofie-emberplus-connection/compare/v1.0.0-0...v0.3.3-0) (Mon Dec 21 2026)
 
 
