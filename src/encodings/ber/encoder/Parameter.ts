@@ -46,7 +46,14 @@ export function encodeParameter(parameter: Parameter, writer: Ber.Writer): void 
 		writer.startSequence(tag)
 		if (value === null) {
 			writer.writeNull()
-		} else if (parameter.parameterType === ParameterType.Real || !Number.isInteger(value)) {
+		} else if (
+			parameter.parameterType === ParameterType.Real ||
+			!Number.isInteger(value) ||
+			// writeInt only encodes signed 32-bit integers and silently truncates anything larger, so a
+			// limit outside that range is sent as a REAL to keep its magnitude.
+			value < -0x80000000 ||
+			value > 0x7fffffff
+		) {
 			writer.writeReal(value, Ber.BERDataTypes.REAL)
 		} else {
 			writer.writeInt(value, Ber.BERDataTypes.INTEGER)
@@ -83,9 +90,11 @@ export function encodeParameter(parameter: Parameter, writer: Ber.Writer): void 
 	}
 
 	// A parameter that carries only a value is a value change, such as a consumer's set request. The value's own BER
-	// type gives its type, so the type field is left out, as Lawo's libember does.
+	// type gives its type, so the type field is left out, as Lawo's libember does. A trigger's value has no type of its
+	// own (it is sent as NULL, which reads back as a Null parameter), so a trigger keeps the field.
 	const valueOnly =
 		parameter.value !== undefined &&
+		parameter.parameterType !== ParameterType.Trigger &&
 		Object.entries<unknown>({ ...parameter }).every(
 			([key, v]) => v === undefined || ['type', 'parameterType', 'value'].includes(key)
 		)

@@ -20,9 +20,9 @@ import {
 	TreeElement,
 } from '../../../model'
 import { CommandType } from '../../../model/Command'
-import { ConnectionOperation } from '../../../model/Connection'
+import { ConnectionDisposition, ConnectionOperation } from '../../../model/Connection'
 import { Collection, EmberTypedValue, Root, RootElement } from '../../../types/types'
-import { EmberClient } from '../'
+import { EmberClient, ConnectionStatus } from '../'
 import S101ClientMock from '../../../__mocks__/S101Client'
 import { DecodeResult } from '../../../encodings/ber/decoder/DecodeResult'
 import { berDecode } from '../../../encodings/ber'
@@ -30,6 +30,7 @@ import * as Ber from '../../../Ber'
 import { Connection } from '../../../model/Connection'
 import { StreamDescriptionImpl } from '../../../model/StreamDescription'
 import { StreamEntry, StreamEntryImpl } from '../../../model/StreamEntry'
+import { getPath } from '../../Lib/util'
 // import { EmberTreeNode, RootElement } from '../../../types/types'
 // import { ElementType, EmberElement } from '../../../model/EmberElement'
 // import { Parameter, ParameterType } from '../../../model/Parameter'
@@ -892,6 +893,115 @@ describe('client', () => {
 			})
 		})
 
+		it.each([
+			['qualified', false],
+			['numbered', true],
+		])('answers a command on a root node kept from before the tree was cleared (%s reply)', async (_, numbered) => {
+			await runWithConnection(async (client, socket) => {
+				socket.mockData({
+					value: {
+						1: new NumberedTreeNodeImpl(1, new EmberNodeImpl('Root', undefined, undefined, true)),
+					},
+				})
+				await new Promise(setImmediate)
+				const kept = client.tree[1]
+
+				socket.mockClose()
+				socket.mockConnect()
+				const rootCb = jest.fn()
+				await client.getDirectory(client.tree, undefined, rootCb)
+
+				const req = await client.getDirectory(kept)
+				const children = {
+					1: new NumberedTreeNodeImpl(1, new EmberNodeImpl('Child', undefined, undefined, true)),
+				}
+				socket.mockData(
+					numbered
+						? {
+								value: {
+									1: new NumberedTreeNodeImpl(1, new EmberNodeImpl('Root', undefined, undefined, true), children),
+								},
+						  }
+						: createQualifiedNodeResponse('1', new EmberNodeImpl('Root', undefined, undefined, true), children)
+				)
+
+				const response = (await req.response) as NumberedTreeNode<EmberElement>
+				expect(response).toBe(client.tree[1])
+				expect(response.children?.[1]).toBeDefined()
+				// root-level subscribers still hear of it
+				expect(rootCb).toHaveBeenCalledWith(client.tree[1])
+			})
+		})
+
+		it('forgets the session on an explicit disconnect', async () => {
+			await runWithConnection(async (client, socket) => {
+				socket.mockData({
+					value: {
+						1: new NumberedTreeNodeImpl(1, new EmberNodeImpl('Root', undefined, undefined, true)),
+					},
+				})
+				await new Promise(setImmediate)
+				const streamParam = createStreamParameter({ identifier: 'test-stream', streamId: 1 })
+				await client.subscribe(new NumberedTreeNodeImpl(2, streamParam), jest.fn())
+				const req = await client.getDirectory(client.tree)
+				const response = req.response?.catch((e) => e)
+				//@ts-expect-error - private member
+				expect(client._requests.size).toBe(1)
+
+				// Like the real socket: closing on purpose marks it disconnected, and no 'disconnected' event follows
+				const onDisconnected = jest.fn()
+				client.on('disconnected', onDisconnected)
+				socket.disconnect = async () => {
+					socket.status = ConnectionStatus.Disconnected
+				}
+				await client.disconnect()
+
+				expect(onDisconnected).not.toHaveBeenCalled()
+				expect(Object.keys(client.tree)).toHaveLength(0)
+				//@ts-expect-error - private member
+				expect(client._subscriptions).toHaveLength(0)
+				//@ts-expect-error - private member
+				expect(client._streamManager.getAllRegisteredPaths()).toEqual([])
+				//@ts-expect-error - private member
+				expect(client._requests.size).toBe(0)
+				expect(await response).toEqual(new Error('Socket was disconnected'))
+
+				socket.destroy()
+			})
+		})
+
+		it('rejects requests sent while connecting on an explicit disconnect', async () => {
+			const client = new EmberClient('test')
+			try {
+				const socket = S101ClientMock.mockSockets()[S101ClientMock.mockSockets().length - 1]
+				// Stay in the connecting state: the socket accepts writes but never connects
+				socket.connect = async () => {
+					socket.status = ConnectionStatus.Connecting
+				}
+				socket.disconnect = async () => {
+					socket.status = ConnectionStatus.Disconnected
+				}
+				await client.connect()
+				expect(client.connected).toBe(false)
+
+				const req = await client.getDirectory(client.tree)
+				expect(req.sentOk).toBe(true)
+				const response = req.response?.catch((e) => e)
+				//@ts-expect-error - private member
+				expect(client._requests.size).toBe(1)
+
+				await client.disconnect()
+
+				//@ts-expect-error - private member
+				expect(client._requests.size).toBe(0)
+				expect(await response).toEqual(new Error('Socket was disconnected'))
+			} finally {
+				client.discard()
+				S101ClientMock.openSockets().forEach((s) => s.destroy())
+				await new Promise(setImmediate)
+			}
+		})
+
 		it('handles qualified updates that introduce new child nodes', async () => {
 			await runWithConnection(async (client, socket) => {
 				socket.mockData({
@@ -938,6 +1048,46 @@ describe('client', () => {
 				expect(client.tree[1].children?.[3]?.parent).toBe(client.tree[1])
 			})
 		})
+
+		it('does not put a qualified leaf in the slot of an ancestor that is not yet discovered', async () => {
+			await runWithConnection(async (client, socket) => {
+				// The root is loaded, but its child 1.1 has not been discovered
+				socket.mockData({
+					value: {
+						1: new NumberedTreeNodeImpl(1, new EmberNodeImpl('Root', undefined, undefined, true)),
+					},
+				})
+				await new Promise(setImmediate)
+				expect(client.tree[1]).toBeDefined()
+
+				// A reply for the leaf 1.1.1 arrives before its ancestor 1.1
+				socket.mockData(
+					createQualifiedNodeResponse(
+						'1.1.1',
+						new ParameterImpl(ParameterType.Integer, 'Leaf', undefined, 5),
+						undefined
+					)
+				)
+				await new Promise(setImmediate)
+
+				expect(client.tree[1].children?.[1]).toBeUndefined()
+
+				// The directory reply for 1.1 then installs the real ancestor
+				socket.mockData(
+					createQualifiedNodeResponse('1.1', new EmberNodeImpl('Sums', undefined, undefined, true), {
+						1: new NumberedTreeNodeImpl(1, new ParameterImpl(ParameterType.Integer, 'Leaf', undefined, 5)),
+					})
+				)
+				await new Promise(setImmediate)
+
+				const ancestor = client.tree[1].children?.[1]
+				expect(ancestor?.contents.type).toBe(ElementType.Node)
+				expect(ancestor && getPath(ancestor)).toBe('1.1')
+				const leaf = ancestor?.children?.[1]
+				expect(leaf?.contents.type).toBe(ElementType.Parameter)
+				expect(leaf && getPath(leaf)).toBe('1.1.1')
+			})
+		})
 	})
 
 	describe('Matrix connection updates', () => {
@@ -977,6 +1127,76 @@ describe('client', () => {
 					2: { target: 2, sources: [0] },
 					3: { target: 3, sources: [3] },
 				})
+			})
+		})
+
+		async function reportConnections(
+			socket: S101ClientMock,
+			connections: { [target: number]: Connection }
+		): Promise<void> {
+			socket.mockData(
+				createQualifiedNodeResponse('1.1', new MatrixImpl('matrix', undefined, undefined, connections), undefined)
+			)
+			await new Promise(setImmediate)
+		}
+
+		async function seedMatrix(socket: S101ClientMock, connections: { [target: number]: Connection }): Promise<void> {
+			socket.mockData({
+				value: {
+					1: new NumberedTreeNodeImpl(1, new EmberNodeImpl('router'), {
+						1: new NumberedTreeNodeImpl(1, new MatrixImpl('matrix', undefined, undefined, connections)),
+					}),
+				},
+			})
+			await new Promise(setImmediate)
+		}
+
+		it('keeps the latest disposition of a target', async () => {
+			await runWithConnection(async (client, socket) => {
+				await seedMatrix(socket, {
+					0: { target: 0, sources: [1] },
+					1: { target: 1, sources: [2], disposition: ConnectionDisposition.Pending },
+				})
+				const matrix = client.tree[1].children?.[1]?.contents as Matrix
+
+				await reportConnections(socket, {
+					1: { target: 1, sources: [3], disposition: ConnectionDisposition.Modified },
+				})
+				expect(matrix.connections?.[1]).toEqual({
+					target: 1,
+					sources: [3],
+					disposition: ConnectionDisposition.Modified,
+				})
+
+				// a report without a disposition clears it
+				await reportConnections(socket, { 1: { target: 1, sources: [3] } })
+				expect(matrix.connections?.[1]).toEqual({ target: 1, sources: [3] })
+				expect(matrix.connections?.[0]).toEqual({ target: 0, sources: [1] })
+			})
+		})
+
+		it('applies the current sources of a locked report, and not those of a pending one', async () => {
+			await runWithConnection(async (client, socket) => {
+				await seedMatrix(socket, {
+					0: { target: 0, sources: [1] },
+					1: { target: 1, sources: [2] },
+				})
+				const matrix = client.tree[1].children?.[1]?.contents as Matrix
+
+				await reportConnections(socket, {
+					1: { target: 1, sources: [3], disposition: ConnectionDisposition.Locked },
+				})
+				expect(matrix.connections?.[1]).toEqual({
+					target: 1,
+					sources: [3],
+					disposition: ConnectionDisposition.Locked,
+				})
+
+				await reportConnections(socket, {
+					1: { target: 1, sources: [4], disposition: ConnectionDisposition.Pending },
+				})
+				expect(matrix.connections?.[1]?.sources).toEqual([3])
+				expect(matrix.connections?.[0]).toEqual({ target: 0, sources: [1] })
 			})
 		})
 

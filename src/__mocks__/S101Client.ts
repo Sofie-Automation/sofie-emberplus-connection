@@ -84,6 +84,10 @@ export default class S101Client
 		onNextSocket.splice(0, 99999)
 	}
 
+	/** Like the real socket reconnecting: marks it connected, then emits 'connected'. */
+	public mockConnect(): void {
+		this.setConnected()
+	}
 	public mockClose(): void {
 		this.setDisconnected()
 	}

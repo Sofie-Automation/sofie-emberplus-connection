@@ -1,6 +1,7 @@
 import * as Ber from '../../../Ber'
 import { Connection, ConnectionOperation, ConnectionDisposition, ConnectionImpl } from '../../../model/Connection'
 import { ConnectionBERID } from '../constants'
+import { ASN1Error } from '../../../Errors'
 import {
 	DecodeOptions,
 	defaultDecode,
@@ -21,7 +22,7 @@ function decodeConnection(reader: Ber.Reader, options: DecodeOptions = defaultDe
 	let sources: Array<number> | undefined = undefined
 	let operation: ConnectionOperation | undefined = undefined
 	let disposition: ConnectionDisposition | undefined = undefined
-	let encodedSources: string | undefined = undefined
+	let encodedSources: string | null
 	const errors: Array<Error> = []
 	const endOffset = reader.offset + reader.length
 	while (reader.offset < endOffset) {
@@ -31,8 +32,13 @@ function decodeConnection(reader: Ber.Reader, options: DecodeOptions = defaultDe
 				target = reader.readInt()
 				break
 			case Ber.CONTEXT(1):
-				encodedSources = reader.readRelativeOID(Ber.BERDataTypes.RELATIVE_OID) ?? encodedSources
-				if (!encodedSources) {
+				encodedSources = reader.readRelativeOID(Ber.BERDataTypes.RELATIVE_OID)
+				if (encodedSources === null) {
+					// The value runs past the end of the data, which is not the same as no sources. Carrying on
+					// would leave the reader stuck on the rest of the value.
+					throw new ASN1Error('Invalid ASN.1; connection sources are incomplete')
+				}
+				if (encodedSources === '') {
 					sources = []
 				} else {
 					sources = encodedSources.split('.').map((i) => Number(i))

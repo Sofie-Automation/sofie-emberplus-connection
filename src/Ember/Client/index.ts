@@ -133,6 +133,8 @@ export class EmberClient extends EventEmitter<EmberClientEvents> {
 		this._client = new S101Client(this.host, this.port)
 		this._client.on('emberTree', (tree: DecodeResult<Root>) => {
 			// Regular ember tree
+			// Frames after disconnect() began belong to the ended session.
+			if (!this.connected) return
 			this._handleIncoming(tree)
 		})
 		this._client.on('emberStreamTree', (tree: DecodeResult<Root>) => {
@@ -144,19 +146,34 @@ export class EmberClient extends EventEmitter<EmberClientEvents> {
 		this._client.on('error', (e) => this.emit('error', e))
 		this._client.on('connected', () => this.emit('connected'))
 		this._client.on('disconnected', () => {
-			this._requests.forEach((req) => {
-				req.reject(new Error('Socket was disconnected'))
-				this._requests.delete(req.reqId)
-			})
-			// The provider forgets subscriptions when the connection ends, so the
-			// callbacks would never fire again; callers subscribe anew after
-			// reconnecting, which would otherwise stack duplicates on every reconnect.
-			this._subscriptions = []
-			this._streamManager.clear()
-			// The cached tree may be out of date by the time we reconnect, and nodes
-			// found in it would never be requested (nor subscribed to) again.
-			this._clearTree()
+			this._endSession()
 			this.emit('disconnected')
+		})
+	}
+
+	/**
+	 * Forgets everything that belonged to the connection that ended. Runs once per connection: on a natural close
+	 * from the 'disconnected' event, and on disconnect(), which closes without that event.
+	 */
+	private _endSession(): void {
+		this._rejectPendingRequests()
+		// The provider forgets subscriptions when the connection ends, so the
+		// callbacks would never fire again; callers subscribe anew after
+		// reconnecting, which would otherwise stack duplicates on every reconnect.
+		this._subscriptions = []
+		this._streamManager.clear()
+		// The cached tree may be out of date by the time we reconnect, and nodes
+		// found in it would never be requested (nor subscribed to) again.
+		this._clearTree()
+	}
+
+	/**
+	 * Rejects every request still waiting for a reply: none can arrive once the socket is gone.
+	 */
+	private _rejectPendingRequests(): void {
+		this._requests.forEach((req) => {
+			req.reject(new Error('Socket was disconnected'))
+			this._requests.delete(req.reqId)
 		})
 	}
 
@@ -192,7 +209,17 @@ export class EmberClient extends EventEmitter<EmberClientEvents> {
 	 * Closes the s101 socket to the provider
 	 */
 	async disconnect(): Promise<void> {
-		return this._client.disconnect()
+		// Closing on purpose marks the socket disconnected before it closes, so no 'disconnected' event follows to
+		// clean up after an established connection: do it here. A connection that already dropped was cleaned up then.
+		const wasConnected = this.connected
+		await this._client.disconnect()
+		if (wasConnected) {
+			this._endSession()
+		} else {
+			// Requests sent while the socket was still connecting were accepted (the socket buffers the writes), but
+			// disconnecting destroys that socket before it connects, so no reply can come for them.
+			this._rejectPendingRequests()
+		}
 	}
 
 	/**
@@ -205,10 +232,7 @@ export class EmberClient extends EventEmitter<EmberClientEvents> {
 		this._client.removeAllListeners()
 		// @ts-expect-error: after using this method, properties are no longer expected to always exist
 		delete this._client
-		this._requests.forEach((req) => {
-			req.reject(new Error('Socket was disconnected'))
-			this._requests.delete(req.reqId)
-		})
+		this._rejectPendingRequests()
 		clearInterval(this._timer)
 	}
 
@@ -661,17 +685,28 @@ export class EmberClient extends EventEmitter<EmberClientEvents> {
 							const number = Number(rootElement.path)
 							// Insert node into root
 							this.tree[number] = new NumberedTreeNodeImpl(number, rootElement.contents, rootElement.children)
-							changes.push({ path: undefined, node: this.tree[number] })
+							changes.push(...this._rootInsertChanges(this.tree[number], rootElement))
 							continue
 						}
 					}
 
-					for (const number of path) {
-						if (!tree.children) tree.children = {}
-						if (!tree.children[Number(number)]) {
-							tree.children[Number(number)] = {
+					let ancestorMissing = false
+					for (let i = 0; i < path.length; i++) {
+						const number = Number(path[i])
+						if (!tree.children?.[number]) {
+							if (i < path.length - 1) {
+								// An ancestor of this element has not been discovered yet. Never put the element in
+								// the ancestor's slot: a later directory reply would attach the ancestor's children
+								// to it, and lookups by number would return this element, with its own path, in the
+								// ancestor's place. Report it as when the root itself is missing.
+								changes.push({ path: rootElement.path, node: rootElement })
+								ancestorMissing = true
+								break
+							}
+							if (!tree.children) tree.children = {}
+							tree.children[number] = {
 								...rootElement,
-								number: Number(number),
+								number,
 								parent: tree,
 							}
 							changes.push({
@@ -681,10 +716,10 @@ export class EmberClient extends EventEmitter<EmberClientEvents> {
 							inserted = true
 							break
 						}
-						tree = tree.children[Number(number)]
+						tree = tree.children[number]
 					}
 
-					if (inserted) continue
+					if (inserted || ancestorMissing) continue
 					changes.push(...this._updateTree(rootElement, tree))
 				} else {
 					if (rootElement.children) {
@@ -692,7 +727,7 @@ export class EmberClient extends EventEmitter<EmberClientEvents> {
 							changes.push(...this._updateTree(rootElement, this.tree[rootElement.number]))
 						} else {
 							this.tree[rootElement.number] = rootElement
-							changes.push({ path: undefined, node: rootElement })
+							changes.push(...this._rootInsertChanges(rootElement, rootElement))
 						}
 					} else if (isEmptyNode(rootElement)) {
 						// empty node on the root of the tree must mean we have done a getDir on that specific node
@@ -707,6 +742,18 @@ export class EmberClient extends EventEmitter<EmberClientEvents> {
 		}
 
 		return changes
+	}
+
+	/**
+	 * The changes for an element added to the root of the tree. The root changed, for directory subscribers. So did
+	 * the element's own path: a request to that path, such as a command on a node kept from before the tree was
+	 * cleared, waits for a change there, as it would have when the element was already in the tree.
+	 */
+	private _rootInsertChanges(node: NumberedTreeNode<EmberElement>, update: TreeElement<EmberElement>): Array<Change> {
+		return [
+			{ path: getPath(node), node, emptyNode: isEmptyNode(update) },
+			{ path: undefined, node },
+		]
 	}
 
 	private _updateTree(update: TreeElement<EmberElement>, tree: NumberedTreeNode<EmberElement>): Array<Change> {
@@ -775,20 +822,21 @@ export class EmberClient extends EventEmitter<EmberClientEvents> {
 			if (matrix.connections) {
 				// matrix already has connections
 				for (const connection of Object.values<Connection>(update.connections as { [target: number]: Connection })) {
-					if (
-						!connection.disposition ||
-						!(
-							connection.disposition === ConnectionDisposition.Locked ||
-							connection.disposition === ConnectionDisposition.Pending
-						)
-					) {
-						// update is either generic, tally or modification
+					// A pending connect isn't current yet, so its sources aren't either. Every other report, a locked
+					// one included, holds the target's absolute current sources.
+					if (connection.disposition !== ConnectionDisposition.Pending) {
 						let exists = false
 						for (const i in matrix.connections) {
 							if (matrix.connections[i].target === connection.target) {
 								// found connection to update
 								exists = true
 								matrix.connections[i].sources = connection.sources
+								// keep the latest report's disposition, so an earlier Pending doesn't stay behind
+								if (connection.disposition) {
+									matrix.connections[i].disposition = connection.disposition
+								} else {
+									delete matrix.connections[i].disposition
+								}
 							}
 						}
 
@@ -797,6 +845,8 @@ export class EmberClient extends EventEmitter<EmberClientEvents> {
 							matrix.connections[connection.target] = {
 								target: connection.target,
 								sources: connection.sources,
+								// same as an update: keep the reported disposition (never Pending here, Locked included)
+								...(connection.disposition ? { disposition: connection.disposition } : {}),
 							}
 						}
 					}

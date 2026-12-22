@@ -140,7 +140,11 @@ export class Reader {
 			lenB &= 0x7f
 
 			if (lenB === 0) {
-				this._len = this.readBlock(offset) ?? 0
+				const blockLength = this.readBlock(offset)
+				// Every decode gets a whole message, so a block without its end-of-contents marker is malformed,
+				// not waiting for more data. Reading it as empty would report a sequence that isn't there.
+				if (blockLength === null) throw newInvalidAsn1Error('indefinite length without end-of-contents')
+				this._len = blockLength
 			} else {
 				if (lenB > 4) throw newInvalidAsn1Error('encoding too long')
 
