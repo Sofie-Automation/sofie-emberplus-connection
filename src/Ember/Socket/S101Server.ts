@@ -37,10 +37,11 @@ export class S101Server extends EventEmitter<S101ServerEvents> {
 				this.addClient(socket)
 			})
 				.on('error', (e) => {
-					this.emit('error', e)
 					if (this.status === 'disconnected') {
+						// Failed to start, which is reported by the rejection alone
 						return reject(e)
 					}
+					this.emit('error', e)
 				})
 				.on('listening', () => {
 					this.emit('listening')

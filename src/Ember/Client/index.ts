@@ -185,6 +185,8 @@ export class EmberClient extends EventEmitter<EmberClientEvents> {
 	discard(): void {
 		this.disconnect().catch(() => null) // we're not worried about errors after this
 		this._client.removeAllListeners()
+		// The socket may still be open or connecting, and an 'error' event without a listener would throw
+		this._client.on('error', () => null)
 		// @ts-expect-error: after using this method, properties are no longer expected to always exist
 		delete this._client
 		this._requests.forEach((req) => {

@@ -59,6 +59,8 @@ export class EmberServer extends EventEmitter<EmberServerEvents> {
 		this.port = port
 		this._server = new S101Server(port, address)
 
+		this._server.on('error', (e) => this.emit('error', e))
+
 		this._server.on('connection', (client: S101Socket) => {
 			this._clients.add(client)
 
@@ -100,6 +102,8 @@ export class EmberServer extends EventEmitter<EmberServerEvents> {
 	discard(): void {
 		this._clients.forEach((c) => {
 			c.removeAllListeners()
+			// The socket may still be open, and an 'error' event without a listener would throw
+			c.on('error', () => null)
 		})
 		this._clients.clear()
 		this._server.server?.close()
