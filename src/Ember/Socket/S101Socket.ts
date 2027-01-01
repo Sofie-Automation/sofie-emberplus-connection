@@ -107,6 +107,14 @@ export default class S101Socket extends EventEmitter<S101SocketEvents> {
 	}
 
 	/**
+	 * Close the connection immediately. Unlike disconnect(), nothing more is read from the peer, even if it keeps its
+	 * side open.
+	 */
+	destroy(): void {
+		this.socket?.destroy()
+	}
+
+	/**
 	 * @param {number} timeout=2
 	 */
 	async disconnect(timeout = 2): Promise<void> {
@@ -166,6 +174,16 @@ export default class S101Socket extends EventEmitter<S101SocketEvents> {
 
 	private isConnected(): boolean {
 		return this.socket !== undefined && !!this.socket
+	}
+
+	/** Address of the peer, or undefined once disconnected */
+	get remoteAddress(): string | undefined {
+		return this.socket?.remoteAddress
+	}
+
+	/** Port of the peer, or undefined once disconnected */
+	get remotePort(): number | undefined {
+		return this.socket?.remotePort
 	}
 
 	sendBER(data: Buffer): boolean {
