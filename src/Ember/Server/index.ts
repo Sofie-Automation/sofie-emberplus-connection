@@ -27,8 +27,8 @@ import {
 	RootType,
 	TreeElement,
 } from '../../types/types.js'
-import { toQualifiedEmberNode } from '../Lib/util.js'
-import { S101Server } from '../Socket/S101Server.js'
+import { normalizeError, toQualifiedEmberNode } from '../Lib/util.js'
+import { S101AcceptConnection, S101Server } from '../Socket/S101Server.js'
 import S101Socket from '../Socket/S101Socket.js'
 
 export type EmberServerEvents = {
@@ -47,6 +47,11 @@ export class EmberServer extends EventEmitter<EmberServerEvents> {
 	) => Promise<InvocationResult>
 	onSetValue?: (parameter: NumberedTreeNode<Parameter>, value: EmberValue) => Promise<boolean>
 	onMatrixOperation?: (Matrix: NumberedTreeNode<Matrix>, connection: Connections) => Promise<void>
+	/**
+	 * When set, called for each new connection. Return false to refuse it: it is closed before anything is read from it.
+	 * If this throws, the connection is refused and the error is emitted.
+	 */
+	acceptConnection?: S101AcceptConnection
 
 	private _server: S101Server
 	private _clients: Set<S101Socket> = new Set()
@@ -57,7 +62,15 @@ export class EmberServer extends EventEmitter<EmberServerEvents> {
 
 		this.address = address
 		this.port = port
-		this._server = new S101Server(port, address)
+		this._server = new S101Server(port, address, (info) => {
+			if (!this.acceptConnection) return true
+			try {
+				return this.acceptConnection(info)
+			} catch (e) {
+				this.emit('error', normalizeError(e))
+				return false
+			}
+		})
 
 		this._server.on('error', (e) => this.emit('error', e))
 
@@ -77,6 +90,11 @@ export class EmberServer extends EventEmitter<EmberServerEvents> {
 				this._clients.delete(client)
 			})
 		})
+	}
+
+	/** The currently connected clients */
+	get clients(): ReadonlySet<S101Socket> {
+		return this._clients
 	}
 
 	async init(tree: Collection<NumberedTreeNode<EmberElement>>): Promise<void> {

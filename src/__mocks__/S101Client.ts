@@ -24,6 +24,9 @@ export default class S101Client
 	port: number
 	autoConnect = false
 
+	remoteAddress: string | undefined = undefined
+	remotePort: number | undefined = undefined
+
 	public destroyed = false
 
 	status: ConnectionStatus = ConnectionStatus.Disconnected

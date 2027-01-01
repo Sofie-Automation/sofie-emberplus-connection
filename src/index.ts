@@ -20,6 +20,7 @@ import { S101Codec } from './S101/index.js'
 // 	RelativeOID,
 // }
 import * as Types from './types/index.js'
+import type { S101AcceptConnection, S101ConnectionInfo } from './Ember/Socket/S101Server.js'
 
 const Decoder = EmberLib.DecodeBuffer
 
@@ -47,6 +48,8 @@ export {
 	EmberServerEvents,
 	S101Codec,
 	S101Client,
+	S101AcceptConnection,
+	S101ConnectionInfo,
 	berEncode,
 	berDecode,
 	// isValid,

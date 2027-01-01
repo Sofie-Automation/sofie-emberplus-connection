@@ -75,7 +75,12 @@ export function normalizeError(e: unknown): Error {
 		return e
 	}
 
-	return new Error(typeof e === 'string' ? e : (e as any)?.toString())
+	try {
+		return new Error(typeof e === 'string' ? e : (e as any)?.toString())
+	} catch {
+		// eg a null-prototype object, which has no toString
+		return new Error('Unknown error')
+	}
 }
 
 export function isEmptyNode(node: TreeElement<EmberElement>): boolean {
